@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Telegram Smart Broadcaster — ប្រព័ន្ធផ្ញើរូបភាពឆ្លាតវៃ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Khmer:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- AUTH SCREEN -->
+  <section id="authView" class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon">✈️</div>
+        <div>
+          <h1>PDMCARE Smart Broadcaster</h1>
+          <p>ផ្ញើរូបភាពតែម្តងទៅច្រើន Telegram Group &amp; Channel • គាំទ្រច្រើន User</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs">
+        <button id="tabLoginBtn" class="auth-tab active" type="button">ចូលគណនី (Login)</button>
+        <button id="tabRegisterBtn" class="auth-tab" type="button">បង្កើតគណនីថ្មី (Register)</button>
+      </div>
+
+      <form id="loginForm" class="auth-form">
+        <div class="form-group">
+          <label for="loginUsername">ឈ្មោះគណនី (Username)</label>
+          <input id="loginUsername" type="text" placeholder="admin ឬ staff" required />
+        </div>
+        <div class="form-group">
+          <label for="loginPassword">ពាក្យសម្ងាត់ (Password)</label>
+          <input id="loginPassword" type="password" placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">ចូលប្រើប្រាស់</button>
+
+        <div class="demo-accounts-box">
+          <div class="demo-title">គណនីសាកល្បង (២ នាក់ស្រាប់សម្រាប់តេស្ត Multi-User):</div>
+          <div class="demo-quick-btns">
+            <button type="button" class="btn btn-ghost btn-sm" id="fillAdminBtn">👤 Admin (admin / admin123)</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="fillStaffBtn">👥 User 2 (staff / staff123)</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="registerForm" class="auth-form hidden">
+        <div class="form-group">
+          <label for="regUsername">ឈ្មោះគណនី (Username)</label>
+          <input id="regUsername" type="text" placeholder="ឧ. user3 (អក្សរឡាតាំង)" required />
+        </div>
+        <div class="form-group">
+          <label for="regDisplayName">ឈ្មោះបង្ហាញ (Display Name)</label>
+          <input id="regDisplayName" type="text" placeholder="ឧ. សុខា (ផ្នែកលក់)" required />
+        </div>
+        <div class="form-group">
+          <label for="regPassword">ពាក្យសម្ងាត់ (យ៉ាងតិច ៦ តួ)</label>
+          <input id="regPassword" type="password" minlength="6" required />
+        </div>
+        <div class="form-group">
+          <label for="regTelegramId">Telegram User ID (ស្រេចចិត្ត - សម្រាប់ផ្ញើតាម Bot)</label>
+          <input id="regTelegramId" type="text" placeholder="ឧ. 123456789" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">ចុះឈ្មោះ និងចូលប្រើ</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- APP DASHBOARD -->
+  <div id="appView" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-icon small">✈️</div>
+        <div>
+          <div class="brand-title">PDMCARE Smart Broadcaster</div>
+          <div class="brand-sub">Multi-User + Smart Bot</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-tab="broadcast">
+          <span>📤</span> ផ្ញើរូបភាព (Broadcast)
+        </button>
+        <button class="nav-item" data-tab="targets">
+          <span>📢</span> Group &amp; Channel
+        </button>
+        <button class="nav-item" data-tab="smartbot">
+          <span>🤖</span> Smart Bot ជំនួយការ
+        </button>
+        <button class="nav-item" data-tab="history">
+          <span>📜</span> ប្រវត្តិផ្ញើ (History)
+        </button>
+        <button class="nav-item" data-tab="users">
+          <span>👥</span> អ្នកប្រើប្រាស់ (Users)
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-pill">
+          <div class="user-avatar" id="userAvatar">A</div>
+          <div class="user-meta">
+            <div class="user-name" id="sidebarUserName">User</div>
+            <div class="user-role" id="sidebarUserRole">member</div>
+          </div>
+        </div>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm btn-full">ចាកចេញ (Logout)</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h2 id="pageTitle">ផ្ញើរូបភាពទៅច្រើន Telegram Group / Channel</h2>
+          <p id="pageSubtitle" class="muted">បង្ហោះរូបភាពតែម្តង ហើយឱ្យ Smart Bot ចែកចាយដោយសុវត្ថិភាព</p>
+        </div>
+        <div class="topbar-stats" id="topbarStats"></div>
+      </header>
+
+      <!-- TAB 1: BROADCAST COMPOSER -->
+      <section id="tab-broadcast" class="tab-panel active">
+        <div class="grid-two">
+          <!-- Left: Composer -->
+          <div class="card">
+            <div class="card-header">
+              <h3>១. រូបភាព និងខ្លឹមសារ (Media &amp; Caption)</h3>
+              <span class="badge badge-blue">Multi-Image Supported</span>
+            </div>
+
+            <div id="dropZone" class="drop-zone">
+              <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+              <div class="drop-icon">🖼️</div>
+              <div class="drop-text">
+                <strong>ចុចជ្រើសរើស ឬអូសរូបភាពដាក់ទីនេះ</strong>
+                <span>គាំទ្រ JPG, PNG, WEBP, GIF (១ ទៅ ១០ រូបភាពក្នុងម្តង)</span>
+              </div>
+            </div>
+            <div id="imagePreviewGrid" class="preview-grid"></div>
+
+            <!-- Smart Bot Caption Assistant -->
+            <div class="smart-assist-box">
+              <div class="smart-assist-header">
+                <span>🤖 Smart Bot ជួយសរសេរ Caption</span>
+                <select id="templateSelect" class="select-compact">
+                  <option value="">-- ជ្រើសរើសគំរូ Caption --</option>
+                </select>
+              </div>
+              <div class="smart-assist-row">
+                <input id="smartTopicInput" type="text" placeholder="វាយប្រធានបទ ឬឈ្មោះទំនិញ (ឧ. កាហ្វេបញ្ចុះតម្លៃ 30%)" />
+                <select id="smartToneSelect" class="select-compact">
+                  <option value="friendly">រួសរាយ (Friendly)</option>
+                  <option value="urgent">បន្ទាន់ (Flash Sale)</option>
+                  <option value="formal">ផ្លូវការ (Formal)</option>
+                </select>
+                <button type="button" id="smartSuggestBtn" class="btn btn-secondary btn-sm">✨ បង្កើត Caption</button>
+              </div>
+              <div class="tag-chips">
+                <span class="muted">ចុចបន្ថែម Tag ឆ្លាតវៃ៖</span>
+                <button type="button" class="chip-btn" data-tag="{target_name}">{target_name}</button>
+                <button type="button" class="chip-btn" data-tag="{date}">{date}</button>
+                <button type="button" class="chip-btn" data-tag="{time}">{time}</button>
+                <button type="button" class="chip-btn" data-tag="{sender}">{sender}</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="captionInput">ខ្លឹមសារ Caption</label>
+              <textarea id="captionInput" rows="5" placeholder="សរសេរខ្លឹមសារដែលត្រូវផ្ញើទៅជាមួយរូបភាព..."></textarea>
+            </div>
+
+            <div class="grid-inline">
+              <div class="form-group">
+                <label for="buttonTextInput">ឈ្មោះប៊ូតុងភ្ជាប់ Link (ស្រេចចិត្ត - ១ រូបភាព)</label>
+                <input id="buttonTextInput" type="text" placeholder="ឧ. 🛒 ទិញឥឡូវនេះ" />
+              </div>
+              <div class="form-group">
+                <label for="buttonUrlInput">URL Link</label>
+                <input id="buttonUrlInput" type="url" placeholder="https://example.com" />
+              </div>
+            </div>
+
+            <div class="divider"></div>
+            <h4 class="section-mini-title">ការកំណត់ Smart Bot ពេលផ្ញើ</h4>
+
+            <div class="grid-inline three">
+              <div class="form-group">
+                <label for="broadcastModeSelect">របៀបផ្ញើ (Mode)</label>
+                <select id="broadcastModeSelect">
+                  <option value="demo">Demo Mode (សាកល្បង)</option>
+                  <option value="live">Live Telegram Bot</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="broadcastBotSelect">ជ្រើសរើស Bot</label>
+                <select id="broadcastBotSelect">
+                  <option value="">Default Active Bot</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="scheduleAtInput">កំណត់ម៉ោងផ្ញើ (ទុកទទេ = ផ្ញើភ្លាមៗ)</label>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <input id="scheduleAtInput" type="datetime-local" />
+                  <button type="button" id="clearScheduleBtn" class="btn btn-ghost btn-sm" title="លុបម៉ោងកំណត់ (ផ្ញើភ្លាមៗ)">✕</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid-inline">
+              <div class="form-group">
+                <label for="delaySecondsInput">Smart Anti-Flood Delay (វិនាទី)</label>
+                <input id="delaySecondsInput" type="number" step="0.5" min="0.2" max="30" value="1.5" />
+              </div>
+              <div class="form-group">
+                <label for="maxRetriesInput">Auto-Retry ពេល Error (ដង)</label>
+                <input id="maxRetriesInput" type="number" min="0" max="5" value="2" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Target selector + Launch -->
+          <div class="stack-col">
+            <div class="card">
+              <div class="card-header">
+                <h3>២. ជ្រើសរើស Group &amp; Channel គោលដៅ</h3>
+                <span id="selectedCountBadge" class="badge badge-green">0 បានជ្រើស</span>
+              </div>
+
+              <div class="target-toolbar">
+                <input id="targetSearchInput" type="text" placeholder="ស្វែងរក Group / Channel..." />
+                <select id="targetTypeFilter">
+                  <option value="all">ទាំងអស់</option>
+                  <option value="group">Group</option>
+                  <option value="channel">Channel</option>
+                </select>
+                <select id="targetCatFilter">
+                  <option value="all">គ្រប់ប្រភេទ</option>
+                </select>
+              </div>
+
+              <div class="target-actions-bar">
+                <button type="button" id="selectAllTargetsBtn" class="btn btn-ghost btn-sm">✓ ជ្រើសទាំងអស់</button>
+                <button type="button" id="clearTargetsBtn" class="btn btn-ghost btn-sm">✕ ដកចេញទាំងអស់</button>
+              </div>
+
+              <div id="targetChecklist" class="target-checklist"></div>
+
+              <button id="sendBroadcastBtn" type="button" class="btn btn-primary btn-lg btn-full">
+                🚀 ផ្ញើរូបភាពឥឡូវនេះ (Broadcast)
+              </button>
+            </div>
+
+            <!-- Live Progress Card -->
+            <div id="liveProgressCard" class="card hidden">
+              <div class="card-header">
+                <h3>⚡ ស្ថានភាព Smart Bot កំពុងដំណើរការ</h3>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button id="liveSendNowBtn" type="button" class="btn btn-secondary btn-sm hidden">🚀 ផ្ញើឥឡូវនេះ</button>
+                  <span id="liveStatusBadge" class="badge badge-blue">sending</span>
+                </div>
+              </div>
+              <div class="progress-wrap">
+                <div id="liveProgressBar" class="progress-bar" style="width: 0%"></div>
+              </div>
+              <div id="liveProgressSummary" class="muted small-text"></div>
+              <div id="liveItemsList" class="live-items-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: TARGETS MANAGEMENT -->
+      <section id="tab-targets" class="tab-panel">
+        <div class="grid-two">
+          <div class="card">
+            <div class="card-header">
+              <h3>បន្ថែម Telegram Group / Channel</h3>
+            </div>
+            <form id="addTargetForm" class="stack-form">
+              <div class="form-group">
+                <label for="newTargetName">ឈ្មោះសម្គាល់</label>
+                <input id="newTargetName" type="text" placeholder="ឧ. ក្រុមអតិថិជន VIP" required />
+              </div>
+              <div class="form-group">
+                <label for="newTargetChatId">Chat ID ឬ @ChannelUsername</label>
+                <input id="newTargetChatId" type="text" placeholder="ឧ. -1001234567890 ឬ @my_channel" required />
+              </div>
+              <div class="grid-inline">
+                <div class="form-group">
+                  <label for="newTargetType">ប្រភេទ</label>
+                  <select id="newTargetType">
+                    <option value="group">Telegram Group</option>
+                    <option value="channel">Telegram Channel</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="newTargetCategory">ក្រុម / Tag</label>
+                  <input id="newTargetCategory" type="text" value="General" placeholder="Sales / VIP / News" />
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary">+ បន្ថែមគោលដៅ</button>
+            </form>
+
+            <div class="divider"></div>
+            <h4 class="section-mini-title">បញ្ចូលច្រើនព្រមគ្នា (Bulk Import)</h4>
+            <p class="muted small-text">មួយជួរមួយគោលដៅ៖ <code>ChatID | Name | group/channel | Category</code></p>
+            <textarea id="bulkTargetsInput" rows="4" placeholder="-100111222333 | VIP Group | group | VIP&#10;@my_shop_channel | Shop Channel | channel | Sales"></textarea>
+            <button type="button" id="bulkImportBtn" class="btn btn-secondary btn-sm" style="margin-top:8px;">នាំចូលទាំងអស់ (Bulk Import)</button>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>បញ្ជី Group &amp; Channel ទាំងអស់</h3>
+              <span id="targetsTotalBadge" class="badge badge-blue">0</span>
+            </div>
+            <div id="targetsManageList" class="manage-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SMART BOT & TELEGRAM BOTS -->
+      <section id="tab-smartbot" class="tab-panel">
+        <div class="grid-two">
+          <div class="stack-col">
+            <div class="card">
+              <div class="card-header">
+                <h3>ភ្ជាប់ Telegram Bot Token</h3>
+                <span class="badge badge-blue">@BotFather</span>
+              </div>
+              <form id="addBotForm" class="stack-form">
+                <div class="form-group">
+                  <label for="newBotName">ឈ្មោះ Bot</label>
+                  <input id="newBotName" type="text" placeholder="ឧ. My Shop Smart Bot" />
+                </div>
+                <div class="form-group">
+                  <label for="newBotToken">Bot Token</label>
+                  <input id="newBotToken" type="password" placeholder="123456789:ABCdefGHIjklMNO..." required />
+                </div>
+                <label class="checkbox-row">
+                  <input id="newBotPolling" type="checkbox" checked />
+                  <span>បើក Interactive Polling (ប្រើ <code>/getid</code> និងផ្ញើរូបភាពតាម Telegram ផ្ទាល់)</span>
+                </label>
+                <button type="submit" class="btn btn-primary">Test &amp; Save Bot</button>
+              </form>
+              <div id="botsList" class="manage-list" style="margin-top:16px;"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h3>ការកំណត់ Smart Bot Engine</h3>
+                <span class="badge badge-green">Admin Control</span>
+              </div>
+              <form id="smartSettingsForm" class="stack-form">
+                <div class="grid-inline">
+                  <div class="form-group">
+                    <label for="settingDelay">Delay លំនាំដើម (វិនាទី)</label>
+                    <input id="settingDelay" type="number" step="0.5" min="0.2" max="30" />
+                  </div>
+                  <div class="form-group">
+                    <label for="settingRetries">ចំនួន Retry លំនាំដើម</label>
+                    <input id="settingRetries" type="number" min="0" max="5" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="settingSignature">ហត្ថលេខា Smart Bot (Auto Signature)</label>
+                  <input id="settingSignature" type="text" />
+                </div>
+                <label class="checkbox-row">
+                  <input id="settingAutoSig" type="checkbox" />
+                  <span>បន្ថែមហត្ថលេខានេះនៅខាងក្រោមគ្រប់ Caption ស្វ័យប្រវត្តិ</span>
+                </label>
+                <label class="checkbox-row">
+                  <input id="settingRemoteBot" type="checkbox" />
+                  <span>អនុញ្ញាតឱ្យ User ផ្ញើរូបភាពចូល Bot ក្នុង Telegram ដើម្បី Broadcast ដោយស្វ័យប្រវត្តិ</span>
+                </label>
+                <button type="submit" class="btn btn-secondary">រក្សាទុកការកំណត់</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>📡 Smart Bot Activity Logs (ពេលដំណើរការ)</h3>
+              <button type="button" id="refreshLogsBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+            </div>
+            <div id="smartLogsList" class="logs-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: HISTORY -->
+      <section id="tab-history" class="tab-panel">
+        <div class="card">
+          <div class="card-header">
+            <h3>ប្រវត្តិការផ្ញើទាំងអស់ (Multi-User Audit History)</h3>
+            <div class="history-filters">
+              <select id="historyUserFilter" class="select-compact">
+                <option value="">គ្រប់ User ទាំងអស់</option>
+              </select>
+              <select id="historyStatusFilter" class="select-compact">
+                <option value="">គ្រប់ស្ថានភាព</option>
+                <option value="completed">Completed</option>
+                <option value="partial">Partial</option>
+                <option value="sending">Sending</option>
+                <option value="scheduled">Scheduled</option>
+                <option value="failed">Failed</option>
+              </select>
+              <button type="button" id="refreshHistoryBtn" class="btn btn-ghost btn-sm">↻ Refresh</button>
+            </div>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </div>
+      </section>
+
+      <!-- TAB 5: USERS -->
+      <section id="tab-users" class="tab-panel">
+        <div class="grid-two">
+          <div class="stack-col">
+            <div class="card">
+              <div class="card-header">
+                <h3>គណនីរបស់ខ្ញុំ (My Profile)</h3>
+              </div>
+              <form id="myProfileForm" class="stack-form">
+                <div class="form-group">
+                  <label for="myDisplayName">ឈ្មោះបង្ហាញ</label>
+                  <input id="myDisplayName" type="text" required />
+                </div>
+                <div class="form-group">
+                  <label for="myTelegramId">Telegram User ID (សម្រាប់ផ្ញើរូបតាម Bot)</label>
+                  <input id="myTelegramId" type="text" placeholder="ឧ. 123456789" />
+                </div>
+                <div class="form-group">
+                  <label for="myNewPassword">ប្តូរពាក្យសម្ងាត់ថ្មី (ទុកទទេបើមិនប្តូរ)</label>
+                  <input id="myNewPassword" type="password" minlength="6" placeholder="••••••" />
+                </div>
+                <button type="submit" class="btn btn-primary">រក្សាទុកព័ត៌មាន</button>
+              </form>
+            </div>
+
+            <div id="adminAddUserCard" class="card hidden">
+              <div class="card-header">
+                <h3>+ បង្កើត User ថ្មី (Admin Only)</h3>
+              </div>
+              <form id="adminCreateUserForm" class="stack-form">
+                <div class="grid-inline">
+                  <div class="form-group">
+                    <label for="addUserUsername">Username</label>
+                    <input id="addUserUsername" type="text" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="addUserDisplay">Display Name</label>
+                    <input id="addUserDisplay" type="text" required />
+                  </div>
+                </div>
+                <div class="grid-inline">
+                  <div class="form-group">
+                    <label for="addUserPassword">Password</label>
+                    <input id="addUserPassword" type="password" minlength="6" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="addUserRole">Role (តួនាទី)</label>
+                    <select id="addUserRole">
+                      <option value="member">Member / Staff</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="addUserTgId">Telegram User ID (ស្រេចចិត្ត)</label>
+                  <input id="addUserTgId" type="text" placeholder="123456789" />
+                </div>
+                <button type="submit" class="btn btn-secondary">បង្កើតគណនី User</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>បញ្ជីអ្នកប្រើប្រាស់ក្នុងប្រព័ន្ធ (Team Users)</h3>
+              <span id="usersCountBadge" class="badge badge-blue">0</span>
+            </div>
+            <div id="usersList" class="manage-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
