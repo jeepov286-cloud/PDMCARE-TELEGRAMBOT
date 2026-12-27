@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -19,10 +21,13 @@ from app.db import (
 from app.telegram_api import (
     TelegramAPIError,
     download_telegram_file,
+    extract_photo_file_id,
     get_updates,
     send_media_group,
+    send_media_group_by_ids,
     send_message,
     send_photo,
+    send_photo_by_id,
 )
 
 
@@ -159,6 +164,15 @@ class SmartBotEngine:
         """Wake the queue worker immediately when a new broadcast is added."""
         self._wake_event.set()
 
+    def process_broadcast_now(self, broadcast_id: int) -> None:
+        """Run a broadcast synchronously inside the request (used on serverless platforms)."""
+        with get_conn() as conn:
+            conn.execute(
+                "UPDATE broadcasts SET status = 'sending' WHERE id = ? AND status = 'queued'",
+                (broadcast_id,),
+            )
+        self._process_broadcast(broadcast_id)
+
     def _promote_scheduled_broadcasts(self) -> None:
         """Move due scheduled broadcasts into the queued state."""
         now_iso = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -202,7 +216,7 @@ class SmartBotEngine:
             except Exception as exc:
                 add_smart_log("error", "queue", f"Queue loop error: {exc}")
 
-            self._wake_event.wait(timeout=2.0)
+            self._wake_event.wait(timeout=0.75)
             self._wake_event.clear()
 
     def _claim_next_broadcast(self) -> Optional[int]:
@@ -217,7 +231,7 @@ class SmartBotEngine:
             return int(row["id"])
 
     def _process_broadcast(self, broadcast_id: int) -> None:
-        """Send a broadcast to every target item with smart retry and rate-limit protection."""
+        """Send a broadcast concurrently with Telegram file_id caching & auto-retry."""
         with get_conn() as conn:
             b = conn.execute(
                 """
@@ -242,10 +256,20 @@ class SmartBotEngine:
             os.path.join(UPLOAD_DIR, os.path.basename(p))
             for p in json.loads(b["image_paths_json"] or "[]")
         ]
+        cached_files: list[tuple[str, bytes, str]] = []
+        for path in image_files[:10]:
+            if os.path.isfile(path):
+                with open(path, "rb") as fh:
+                    data = fh.read()
+                mime, _ = mimetypes.guess_type(path)
+                cached_files.append((os.path.basename(path), data, mime or "image/jpeg"))
+
         mode = b["mode"]
         bot_token = (b["bot_token"] or "").strip() if "bot_token" in b.keys() else ""
         sender_name = b["sender_display_name"] or b["sender_username"]
-        delay_seconds = max(0.2, float(b["delay_seconds"] or 1.5))
+        delay_seconds = max(0.05, float(b["delay_seconds"] if b["delay_seconds"] is not None else 0.3))
+        concurrency = int(b["concurrency"]) if "concurrency" in b.keys() and b["concurrency"] else 3
+        concurrency = max(1, min(5, concurrency))
         max_retries = max(0, int(b["max_retries"] or 0))
         button_text = (b["button_text"] or "").strip()
         button_url = (b["button_url"] or "").strip()
@@ -257,15 +281,16 @@ class SmartBotEngine:
         add_smart_log(
             "info",
             "queue",
-            f"Broadcast #{broadcast_id} started by {sender_name} ({len(items)} target(s), mode={mode}).",
+            f"Broadcast #{broadcast_id} started by {sender_name} ({len(items)} target(s), mode={mode}, workers={concurrency}).",
         )
 
-        sent_count = 0
-        failed_count = 0
+        state_lock = threading.Lock()
+        cached_file_ids: list[str] = []
+        counts = {"sent": 0, "failed": 0}
 
-        for idx, item in enumerate(items):
+        def send_single_target(item: Any) -> None:
             if self._stop_event.is_set():
-                break
+                return
 
             item_id = item["id"]
             target_name = item["target_name"]
@@ -287,22 +312,67 @@ class SmartBotEngine:
                 attempts = attempt
                 try:
                     if mode == "demo" or not bot_token:
-                        time.sleep(0.35)
+                        time.sleep(0.06)
                         tg_msg_id = f"demo_{broadcast_id}_{item_id}"
                         success = True
                         break
 
-                    if len(image_files) > 1:
-                        res_list = send_media_group(bot_token, chat_id, image_files, caption=caption)
+                    with state_lock:
+                        reuse_ids = list(cached_file_ids) if cached_file_ids else []
+
+                    if len(cached_files) > 1:
+                        if len(reuse_ids) == len(cached_files):
+                            try:
+                                res_list = send_media_group_by_ids(bot_token, chat_id, reuse_ids, caption=caption)
+                            except TelegramAPIError as fid_err:
+                                if "file_id" in fid_err.description.lower() or "wrong file identifier" in fid_err.description.lower():
+                                    res_list = send_media_group(bot_token, chat_id, [], caption=caption, cached_files=cached_files)
+                                else:
+                                    raise
+                        else:
+                            res_list = send_media_group(bot_token, chat_id, [], caption=caption, cached_files=cached_files)
+                            extracted = [fid for fid in (extract_photo_file_id(m) for m in (res_list or [])) if fid]
+                            if len(extracted) == len(cached_files):
+                                with state_lock:
+                                    if not cached_file_ids:
+                                        cached_file_ids.extend(extracted)
                         tg_msg_id = str(res_list[0].get("message_id", "")) if res_list else ""
-                    elif len(image_files) == 1:
-                        res = send_photo(
-                            bot_token,
-                            chat_id,
-                            image_files[0],
-                            caption=caption,
-                            reply_markup=reply_markup,
-                        )
+                    elif len(cached_files) == 1:
+                        if reuse_ids:
+                            try:
+                                res = send_photo_by_id(
+                                    bot_token,
+                                    chat_id,
+                                    reuse_ids[0],
+                                    caption=caption,
+                                    reply_markup=reply_markup,
+                                )
+                            except TelegramAPIError as fid_err:
+                                if "file_id" in fid_err.description.lower() or "wrong file identifier" in fid_err.description.lower():
+                                    res = send_photo(
+                                        bot_token,
+                                        chat_id,
+                                        "",
+                                        caption=caption,
+                                        reply_markup=reply_markup,
+                                        cached_bytes=cached_files[0],
+                                    )
+                                else:
+                                    raise
+                        else:
+                            res = send_photo(
+                                bot_token,
+                                chat_id,
+                                "",
+                                caption=caption,
+                                reply_markup=reply_markup,
+                                cached_bytes=cached_files[0],
+                            )
+                            fid = extract_photo_file_id(res)
+                            if fid:
+                                with state_lock:
+                                    if not cached_file_ids:
+                                        cached_file_ids.append(fid)
                         tg_msg_id = str(res.get("message_id", ""))
                     else:
                         res = send_message(
@@ -320,7 +390,7 @@ class SmartBotEngine:
                         exc.retry_after > 0 or exc.status_code in (0, 429, 500, 502, 503, 504)
                     )
                     if should_retry:
-                        wait_s = exc.retry_after + 0.5 if exc.retry_after > 0 else min(8.0, 1.5 * attempt)
+                        wait_s = exc.retry_after + 0.5 if exc.retry_after > 0 else min(6.0, 1.0 * attempt)
                         add_smart_log(
                             "warn",
                             "queue",
@@ -332,16 +402,19 @@ class SmartBotEngine:
                 except Exception as exc:
                     last_error = str(exc)
                     if attempt <= max_retries:
-                        time.sleep(1.5)
+                        time.sleep(1.0)
                     else:
                         break
 
-            if success:
-                sent_count += 1
-                new_status = "sent"
-            else:
-                failed_count += 1
-                new_status = "failed"
+            with state_lock:
+                if success:
+                    counts["sent"] += 1
+                    new_status = "sent"
+                else:
+                    counts["failed"] += 1
+                    new_status = "failed"
+                cur_sent = counts["sent"]
+                cur_failed = counts["failed"]
 
             with get_conn() as conn:
                 conn.execute(
@@ -354,11 +427,35 @@ class SmartBotEngine:
                 )
                 conn.execute(
                     "UPDATE broadcasts SET sent_count = ?, failed_count = ? WHERE id = ?",
-                    (sent_count, failed_count, broadcast_id),
+                    (cur_sent, cur_failed, broadcast_id),
                 )
 
-            if idx < len(items) - 1 and not self._stop_event.is_set():
-                time.sleep(delay_seconds if mode == "live" else min(0.5, delay_seconds))
+            if delay_seconds > 0 and not self._stop_event.is_set():
+                time.sleep(delay_seconds if mode == "live" else min(0.06, delay_seconds))
+
+        # Send first item first when uploading images in live mode so remaining items reuse Telegram file_id
+        items_list = list(items)
+        if items_list and mode == "live" and cached_files and len(items_list) > 1 and concurrency > 1:
+            send_single_target(items_list[0])
+            remaining = items_list[1:]
+        else:
+            remaining = items_list
+
+        if remaining and not self._stop_event.is_set():
+            worker_count = min(concurrency, len(remaining))
+            if worker_count <= 1:
+                for it in remaining:
+                    if self._stop_event.is_set():
+                        break
+                    send_single_target(it)
+            else:
+                with ThreadPoolExecutor(max_workers=worker_count) as pool:
+                    futures = [pool.submit(send_single_target, it) for it in remaining]
+                    for fut in futures:
+                        fut.result()
+
+        sent_count = counts["sent"]
+        failed_count = counts["failed"]
 
         if sent_count > 0 and failed_count == 0:
             final_status = "completed"
@@ -544,7 +641,8 @@ class SmartBotEngine:
                 add_smart_log("error", "polling", f"Failed to download remote Telegram photo: {exc.description}")
                 return
 
-            delay_s = float(settings.get("default_delay_seconds", "1.5") or 1.5)
+            delay_s = float(settings.get("default_delay_seconds", "0.3") or 0.3)
+            concurrency_val = max(1, min(5, int(settings.get("default_concurrency", "3") or 3)))
             retries = int(settings.get("default_max_retries", "2") or 2)
             now = utc_now_iso()
 
@@ -553,9 +651,9 @@ class SmartBotEngine:
                     """
                     INSERT INTO broadcasts (
                         user_id, bot_id, caption, button_text, button_url,
-                        image_paths_json, status, mode, delay_seconds, max_retries,
+                        image_paths_json, status, mode, delay_seconds, concurrency, max_retries,
                         scheduled_at, total_targets, created_at
-                    ) VALUES (?, ?, ?, '', '', ?, 'queued', 'live', ?, ?, '', ?, ?)
+                    ) VALUES (?, ?, ?, '', '', ?, 'queued', 'live', ?, ?, ?, '', ?, ?)
                     """,
                     (
                         user_row["id"],
@@ -563,6 +661,7 @@ class SmartBotEngine:
                         text,
                         json.dumps([saved_filename]),
                         delay_s,
+                        concurrency_val,
                         retries,
                         len(targets),
                         now,

@@ -11,6 +11,16 @@
 </head>
 <body>
   <div id="toastContainer" class="toast-container"></div>
+  <div class="appearance-controls" aria-label="Display preferences">
+    <select id="languageSelect" aria-label="Language">
+      <option value="km">ខ្មែរ</option>
+      <option value="en">English</option>
+    </select>
+    <button id="themeToggle" class="btn btn-ghost btn-sm" type="button">
+      <span id="themeIcon" aria-hidden="true">☀️</span>
+      <span id="themeLabel">Light mode</span>
+    </button>
+  </div>
 
   <!-- AUTH SCREEN -->
   <section id="authView" class="auth-shell">
@@ -139,6 +149,10 @@
               </div>
             </div>
             <div id="imagePreviewGrid" class="preview-grid"></div>
+            <label class="checkbox-row" style="margin-top:2px;margin-bottom:10px;">
+              <input id="autoCompressImages" type="checkbox" checked />
+              <span>⚡ បង្រួមរូបភាពស្វ័យប្រវត្តិ (Auto-Optimize &lt; 1600px ដើម្បី Upload &amp; ផ្ញើរហ័ស)</span>
+            </label>
 
             <!-- Smart Bot Caption Assistant -->
             <div class="smart-assist-box">
@@ -208,10 +222,18 @@
               </div>
             </div>
 
-            <div class="grid-inline">
+            <div class="grid-inline three">
               <div class="form-group">
-                <label for="delaySecondsInput">Smart Anti-Flood Delay (វិនាទី)</label>
-                <input id="delaySecondsInput" type="number" step="0.5" min="0.2" max="30" value="1.5" />
+                <label for="concurrencySelect">ល្បឿនផ្ញើ (Parallel Workers)</label>
+                <select id="concurrencySelect">
+                  <option value="1">សុវត្ថិភាព (1x Sequential)</option>
+                  <option value="3" selected>លឿន (Fast 3x Workers)</option>
+                  <option value="5">លឿនបំផុត (Turbo 5x Workers)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="delaySecondsInput">Delay រវាងគោលដៅ (វិនាទី)</label>
+                <input id="delaySecondsInput" type="number" step="0.1" min="0.05" max="30" value="0.3" />
               </div>
               <div class="form-group">
                 <label for="maxRetriesInput">Auto-Retry ពេល Error (ដង)</label>
@@ -353,10 +375,18 @@
                 <span class="badge badge-green">Admin Control</span>
               </div>
               <form id="smartSettingsForm" class="stack-form">
-                <div class="grid-inline">
+                <div class="grid-inline three">
+                  <div class="form-group">
+                    <label for="settingConcurrency">ល្បឿនលំនាំដើម (Workers)</label>
+                    <select id="settingConcurrency">
+                      <option value="1">1x (Sequential)</option>
+                      <option value="3">3x (Fast)</option>
+                      <option value="5">5x (Turbo)</option>
+                    </select>
+                  </div>
                   <div class="form-group">
                     <label for="settingDelay">Delay លំនាំដើម (វិនាទី)</label>
-                    <input id="settingDelay" type="number" step="0.5" min="0.2" max="30" />
+                    <input id="settingDelay" type="number" step="0.1" min="0.05" max="30" />
                   </div>
                   <div class="form-group">
                     <label for="settingRetries">ចំនួន Retry លំនាំដើម</label>

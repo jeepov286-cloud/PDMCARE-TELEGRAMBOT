@@ -9,9 +9,311 @@
     selectedFiles: [],
     selectedTargetIds: new Set(),
     activeBroadcastPollTimer: null,
+    previewUrls: [],
+    activeBroadcast: null,
+    language: localStorage.getItem("tsb-language") === "en" ? "en" : "km",
+    theme: localStorage.getItem("tsb-theme") === "light" ? "light" : "dark",
   };
 
   const $ = (id) => document.getElementById(id);
+  const languagePairs = [
+    ["PDMCARE Smart Broadcaster", "PDMCARE Smart Broadcaster"],
+    ["Telegram Smart Broadcaster — ប្រព័ន្ធផ្ញើរូបភាពឆ្លាតវៃ", "Telegram Smart Broadcaster — Smart image delivery"],
+    ["ផ្ញើរូបភាពតែម្តងទៅច្រើន Telegram Group & Channel • គាំទ្រច្រើន User", "Send images to multiple Telegram groups and channels • Multi-user support"],
+    ["ចូលគណនី (Login)", "Sign in"],
+    ["បង្កើតគណនីថ្មី (Register)", "Create account"],
+    ["ឈ្មោះគណនី (Username)", "Username"],
+    ["ពាក្យសម្ងាត់ (Password)", "Password"],
+    ["admin ឬ staff", "admin or staff"],
+    ["ចូលប្រើប្រាស់", "Sign in"],
+    ["គណនីសាកល្បង (២ នាក់ស្រាប់សម្រាប់តេស្ត Multi-User):", "Demo accounts (ready for multi-user testing):"],
+    ["👤 Admin (admin / admin123)", "👤 Admin (admin / admin123)"],
+    ["👥 User 2 (staff / staff123)", "👥 User 2 (staff / staff123)"],
+    ["ឧ. user3 (អក្សរឡាតាំង)", "e.g. user3 (Latin letters)"],
+    ["ឈ្មោះបង្ហាញ (Display Name)", "Display name"],
+    ["ឧ. សុខា (ផ្នែកលក់)", "e.g. Sokha (Sales)"],
+    ["ពាក្យសម្ងាត់ (យ៉ាងតិច ៦ តួ)", "Password (at least 6 characters)"],
+    ["Telegram User ID (ស្រេចចិត្ត - សម្រាប់ផ្ញើតាម Bot)", "Telegram user ID (optional, for bot messaging)"],
+    ["ឧ. 123456789", "e.g. 123456789"],
+    ["ចុះឈ្មោះ និងចូលប្រើ", "Register and sign in"],
+    ["Multi-User + Smart Bot", "Multi-user + Smart Bot"],
+    ["ផ្ញើរូបភាព (Broadcast)", "Broadcast"],
+    ["Group & Channel", "Groups & Channels"],
+    ["Smart Bot ជំនួយការ", "Smart Bot assistant"],
+    ["ប្រវត្តិផ្ញើ (History)", "Broadcast history"],
+    ["អ្នកប្រើប្រាស់ (Users)", "Users"],
+    ["ចាកចេញ (Logout)", "Sign out"],
+    ["ផ្ញើរូបភាពទៅច្រើន Telegram Group / Channel", "Broadcast to Telegram groups and channels"],
+    ["បង្ហោះរូបភាពតែម្តង ហើយឱ្យ Smart Bot ចែកចាយដោយសុវត្ថិភាព", "Upload once and let Smart Bot deliver safely"],
+    ["គ្រប់គ្រង Telegram Group & Channel", "Manage Telegram groups and channels"],
+    ["បន្ថែម កែសម្រួល និងផ្ទៀងផ្ទាត់គោលដៅផ្ញើ", "Add, edit, and verify broadcast targets"],
+    ["Smart Bot ជំនួយការ និង Bot Token", "Smart Bot assistant and bot tokens"],
+    ["ភ្ជាប់ Bot Token, កំណត់ Delay/Retry និងមើល Logs", "Connect bot tokens, configure delivery, and review logs"],
+    ["ប្រវត្តិការផ្ញើ (Multi-User Audit History)", "Broadcast history and audit log"],
+    ["តាមដានថាតើ User ណាផ្ញើទៅណាខ្លះ និងលទ្ធផលជាក់ស្តែង", "Track who sent what, where, and the delivery results"],
+    ["អ្នកប្រើប្រាស់ច្រើននាក់ (Multi-User)", "Team users"],
+    ["គ្រប់គ្រងគណនីចាប់ពី ២ នាក់ឡើងទៅ និងភ្ជាប់ Telegram ID", "Manage team accounts and their Telegram IDs"],
+    ["Admin (អ្នកគ្រប់គ្រង)", "Administrator"],
+    ["Member (អ្នកប្រើប្រាស់)", "Member"],
+    ["ចូលប្រព័ន្ធបានជោគជ័យ!", "Signed in successfully!"],
+    ["Smart Bot បានបង្កើត Caption រួចរាល់!", "Smart Bot generated your caption!"],
+    ["បង្កើត Caption", "Generate caption"],
+    ["បានបន្ថែម Group/Channel ថ្មី!", "Group or channel added!"],
+    ["នាំចូលបាន", "Imported"],
+    ["គោលដៅ!", "targets!"],
+    ["ភ្ជាប់ Telegram Bot បានជោគជ័យ!", "Telegram bot connected successfully!"],
+    ["បានរក្សាទុកការកំណត់ Smart Bot!", "Smart Bot settings saved!"],
+    ["បានបង្កើត User ថ្មីដោយជោគជ័យ!", "New user created successfully!"],
+    ["បានធ្វើបច្ចុប្បន្នភាពគណនី!", "Account updated!"],
+    ["បានប្តូរ Role របស់ User", "User role updated"],
+    ["Verified:", "Verified:"],
+    ["ផ្ញើរូបភាព", "Send images"],
+    ["កំពុងត្រៀមផ្ញើ...", "Preparing broadcast..."],
+    ["កំពុងបង្កើត", "Generating..."],
+    ["មិនទាន់មាន Group/Channel សកម្មទេ។ សូមបន្ថែមក្នុងផ្ទាំង Group & Channel។", "No active groups or channels. Add targets in the Groups & Channels tab."],
+    ["👤 ផ្ញើដោយ៖", "👤 Sent by:"],
+    ["📊 ", "📊 "],
+    ["កំពុងផ្ញើឡើងវិញ (Failed)", "Retry failed"],
+    ["ប្តូរជា Member", "Make member"],
+    ["ដំឡើងជា Admin", "Promote to admin"],
+    ["កំពុងប្រើ Demo Mode", "using demo mode"],
+    ["ប្រូម៉ូសិនពិសេស (Promo)", "Special promotion"],
+    ["សេចក្តីជូនដំណឹង (Announcement)", "Announcement"],
+    ["Flash Sale ប្រញាប់ឡើង", "Flash sale"],
+    ["ណែនាំផលិតផល (Product Showcase)", "Product showcase"],
+    ["Active", "សកម្ម"],
+    ["Paused", "ផ្អាក"],
+    ["Disabled", "បានបិទ"],
+    ["Polling ON", "Polling បើក"],
+    ["Polling OFF", "Polling បិទ"],
+    ["completed", "បានបញ្ចប់"],
+    ["sent", "បានផ្ញើ"],
+    ["sending", "កំពុងផ្ញើ"],
+    ["queued", "កំពុងរង់ចាំ"],
+    ["scheduled", "បានកំណត់ពេល"],
+    ["partial", "បានខ្លះ"],
+    ["pending", "រង់ចាំ"],
+    ["failed", "បរាជ័យ"],
+    ["Completed", "បានបញ្ចប់"],
+    ["Partial", "បានខ្លះ"],
+    ["Sending", "កំពុងផ្ញើ"],
+    ["Scheduled", "បានកំណត់ពេល"],
+    ["Failed", "បរាជ័យ"],
+    ["១. រូបភាព និងខ្លឹមសារ (Media & Caption)", "1. Media and caption"],
+    ["Multi-Image Supported", "Multiple images supported"],
+    ["ចុចជ្រើសរើស ឬអូសរូបភាពដាក់ទីនេះ", "Choose images or drag and drop them here"],
+    ["គាំទ្រ JPG, PNG, WEBP, GIF (១ ទៅ ១០ រូបភាពក្នុងម្តង)", "JPG, PNG, WEBP, GIF supported (1–10 images per broadcast)"],
+    ["🤖 Smart Bot ជួយសរសេរ Caption", "🤖 Smart Bot caption assistant"],
+    ["-- ជ្រើសរើសគំរូ Caption --", "-- Choose a caption template --"],
+    ["រួសរាយ (Friendly)", "Friendly"],
+    ["បន្ទាន់ (Flash Sale)", "Urgent (Flash sale)"],
+    ["ផ្លូវការ (Formal)", "Formal"],
+    ["✨ បង្កើត Caption", "✨ Generate caption"],
+    ["ចុចបន្ថែម Tag ឆ្លាតវៃ៖", "Insert a smart tag:"],
+    ["ខ្លឹមសារ Caption", "Caption"],
+    ["សរសេរខ្លឹមសារដែលត្រូវផ្ញើទៅជាមួយរូបភាព...", "Write a message to send with your images..."],
+    ["ឈ្មោះប៊ូតុងភ្ជាប់ Link (ស្រេចចិត្ត - ១ រូបភាព)", "Link button label (optional; single image only)"],
+    ["ឧ. 🛒 ទិញឥឡូវនេះ", "e.g. 🛒 Shop now"],
+    ["URL Link", "Link URL"],
+    ["ការកំណត់ Smart Bot ពេលផ្ញើ", "Smart Bot delivery settings"],
+    ["របៀបផ្ញើ (Mode)", "Delivery mode"],
+    ["Demo Mode (សាកល្បង)", "Demo mode"],
+    ["ជ្រើសរើស Bot", "Select bot"],
+    ["Default Active Bot", "Default active bot"],
+    ["កំណត់ម៉ោងផ្ញើ (ទុកទទេ = ផ្ញើភ្លាមៗ)", "Schedule delivery (leave blank to send now)"],
+    ["លុបម៉ោងកំណត់ (ផ្ញើភ្លាមៗ)", "Clear schedule (send now)"],
+    ["Smart Anti-Flood Delay (វិនាទី)", "Anti-flood delay (seconds)"],
+    ["Auto-Retry ពេល Error (ដង)", "Automatic retries"],
+    ["២. ជ្រើសរើស Group & Channel គោលដៅ", "2. Choose target groups and channels"],
+    ["បានជ្រើស", "selected"],
+    ["ស្វែងរក Group / Channel...", "Search groups or channels..."],
+    ["ទាំងអស់", "All types"],
+    ["គ្រប់ប្រភេទ", "All categories"],
+    ["✓ ជ្រើសទាំងអស់", "✓ Select all"],
+    ["✕ ដកចេញទាំងអស់", "✕ Clear selection"],
+    ["🚀 ផ្ញើរូបភាពឥឡូវនេះ (Broadcast)", "🚀 Start broadcast"],
+    ["⚡ ស្ថានភាព Smart Bot កំពុងដំណើរការ", "⚡ Smart Bot delivery progress"],
+    ["🚀 ផ្ញើឥឡូវនេះ", "🚀 Send now"],
+    ["បន្ថែម Telegram Group / Channel", "Add a Telegram group or channel"],
+    ["ឈ្មោះសម្គាល់", "Display name"],
+    ["ឧ. ក្រុមអតិថិជន VIP", "e.g. VIP customer group"],
+    ["Chat ID ឬ @ChannelUsername", "Chat ID or @channelusername"],
+    ["ឧ. -1001234567890 ឬ @my_channel", "e.g. -1001234567890 or @my_channel"],
+    ["ប្រភេទ", "Type"],
+    ["ក្រុម / Tag", "Group / tag"],
+    ["+ បន្ថែមគោលដៅ", "+ Add target"],
+    ["បញ្ចូលច្រើនព្រមគ្នា (Bulk Import)", "Bulk import"],
+    ["មួយជួរមួយគោលដៅ៖", "One target per line:"],
+    ["នាំចូលទាំងអស់ (Bulk Import)", "Import all targets"],
+    ["បញ្ជី Group & Channel ទាំងអស់", "All groups and channels"],
+    ["ភ្ជាប់ Telegram Bot Token", "Connect a Telegram bot"],
+    ["ឈ្មោះ Bot", "Bot name"],
+    ["ឧ. My Shop Smart Bot", "e.g. My Shop Smart Bot"],
+    ["បើក Interactive Polling (ប្រើ", "Enable interactive polling (use"],
+    ["និងផ្ញើរូបភាពតាម Telegram ផ្ទាល់)", "and send images directly through Telegram)"],
+    ["Test & Save Bot", "Test and save bot"],
+    ["ការកំណត់ Smart Bot Engine", "Smart Bot engine settings"],
+    ["Delay លំនាំដើម (វិនាទី)", "Default delay (seconds)"],
+    ["ចំនួន Retry លំនាំដើម", "Default retries"],
+    ["ហត្ថលេខា Smart Bot (Auto Signature)", "Smart Bot signature"],
+    ["បន្ថែមហត្ថលេខានេះនៅខាងក្រោមគ្រប់ Caption ស្វ័យប្រវត្តិ", "Automatically append this signature to every caption"],
+    ["អនុញ្ញាតឱ្យ User ផ្ញើរូបភាពចូល Bot ក្នុង Telegram ដើម្បី Broadcast ដោយស្វ័យប្រវត្តិ", "Allow users to send images to the Telegram bot for automatic broadcasts"],
+    ["រក្សាទុកការកំណត់", "Save settings"],
+    ["📡 Smart Bot Activity Logs (ពេលដំណើរការ)", "📡 Smart Bot activity logs"],
+    ["↻ Refresh", "↻ Refresh"],
+    ["ប្រវត្តិការផ្ញើទាំងអស់ (Multi-User Audit History)", "Broadcast history and audit log"],
+    ["គ្រប់ User ទាំងអស់", "All users"],
+    ["គ្រប់ស្ថានភាព", "All statuses"],
+    ["គណនីរបស់ខ្ញុំ (My Profile)", "My profile"],
+    ["ឈ្មោះបង្ហាញ", "Display name"],
+    ["Telegram User ID (សម្រាប់ផ្ញើរូបតាម Bot)", "Telegram user ID (for bot messaging)"],
+    ["ប្តូរពាក្យសម្ងាត់ថ្មី (ទុកទទេបើមិនប្តូរ)", "New password (leave blank to keep current)"],
+    ["រក្សាទុកព័ត៌មាន", "Save profile"],
+    ["+ បង្កើត User ថ្មី (Admin Only)", "+ Create user (admin only)"],
+    ["Display Name", "Display name"],
+    ["Role (តួនាទី)", "Role"],
+    ["Member / Staff", "Member / staff"],
+    ["Telegram User ID (ស្រេចចិត្ត)", "Telegram user ID (optional)"],
+    ["បង្កើតគណនី User", "Create user account"],
+    ["បញ្ជីអ្នកប្រើប្រាស់ក្នុងប្រព័ន្ធ (Team Users)", "Team members"],
+    ["មិនទាន់មាន Activity Logs ទេ។", "No activity logs yet."],
+    ["មិនទាន់មានប្រវត្តិផ្ញើរូបភាពទេ។", "No broadcast history yet."],
+    ["មិនទាន់មានគោលដៅទេ។", "No targets yet."],
+    ["មិនមាន Group/Channel សកម្មទេ។ សូមបន្ថែមក្នុងផ្ទាំង Group & Channel។", "No active groups or channels. Add targets in the Groups & Channels tab."],
+    ["មិនទាន់មាន Telegram Bot Token ទេ (កំពុងប្រើ Demo Mode)។", "No Telegram bot connected. Demo mode is available."],
+    ["សូមជ្រើសរើសរូបភាព ឬសរសេរ Caption ជាមុនសិន", "Choose an image or write a caption first."],
+    ["សូមជ្រើសរើសយ៉ាងតិច ១ Group ឬ Channel", "Select at least one group or channel."],
+    ["អាចបង្ហោះបានច្រើនបំផុត ១០ រូបភាពក្នុងម្តង", "You can upload up to 10 images per broadcast."],
+    ["មិនមែនជារូបភាពទេ", "is not an image."],
+    ["បានបន្ថែម Group/Channel ថ្មី!", "Target added successfully."],
+    ["បានរក្សាទុកការកំណត់ Smart Bot!", "Smart Bot settings saved."],
+    ["បានធ្វើបច្ចុប្បន្នភាពគណនី!", "Profile updated."],
+    ["ចូលប្រព័ន្ធបានជោគជ័យ!", "Signed in successfully."],
+    ["បានចាកចេញពីគណនី", "Signed out."],
+    ["បានបង្កើតគណនី និងចូលប្រព័ន្ធបានជោគជ័យ!", "Account created and signed in."],
+    ["បានបង្កើត User ថ្មីដោយជោគជ័យ!", "User created successfully."],
+    ["បានលុបគោលដៅ", "Target deleted."],
+    ["បានលុប Bot", "Bot deleted."],
+    ["បានលុប User", "User deleted."],
+    ["បើក Polling", "Enable polling"],
+    ["បិទ Polling", "Disable polling"],
+    ["លុប", "Delete"],
+    ["បើក", "Enable"],
+    ["បិទ", "Disable"],
+    ["បរាជ័យ", "failed"],
+    ["ផ្ញើដោយ៖", "Sent by:"],
+    ["ប្រភេទ៖", "Category:"],
+    ["ដោយ៖", "Created by:"],
+    ["មិនទាន់ភ្ជាប់", "Not connected"],
+    ["ចូលរួម៖", "Joined:"],
+    ["ចំនួនមានកំណត់សម្រាប់ថ្ងៃទី", "Limited availability for"],
+    ["បានជ្រើស", "selected"],
+    ["គ្រប់ User ទាំងអស់", "All users"],
+  ];
+  const translations = {
+    en: new Map(languagePairs),
+    km: new Map(languagePairs.map(([khmer, english]) => [english, khmer])),
+  };
+
+  function localizeTree(root = document.body) {
+    if (root.nodeType === Node.TEXT_NODE) {
+      const trimmed = root.nodeValue.trim();
+      const translated = translations[state.language].get(trimmed);
+      if (translated) root.nodeValue = root.nodeValue.replace(trimmed, translated);
+      return;
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const original = node.nodeValue;
+      const trimmed = original.trim();
+      const translated = translations[state.language].get(trimmed);
+      if (translated) {
+        node.nodeValue = original.replace(trimmed, translated);
+      }
+    }
+
+    root.querySelectorAll?.("[placeholder], [title], [aria-label]").forEach((el) => {
+      ["placeholder", "title", "aria-label"].forEach((attr) => {
+        const value = el.getAttribute(attr);
+        const translated = value && translations[state.language].get(value);
+        if (translated) el.setAttribute(attr, translated);
+      });
+    });
+  }
+
+  function applyLanguage() {
+    state.language = $("languageSelect").value;
+    document.documentElement.lang = state.language;
+    localStorage.setItem("tsb-language", state.language);
+    localizeTree();
+    document.title = translations[state.language].get(document.title) || document.title;
+    updateSelectedCountBadge();
+    $("usersCountBadge").textContent =
+      state.language === "en" ? `${state.users.length} users` : `${state.users.length} នាក់`;
+    if (state.user) {
+      $("sidebarUserRole").textContent =
+        state.language === "en"
+          ? state.user.role === "admin" ? "Administrator" : "Member"
+          : state.user.role === "admin" ? "Admin (អ្នកគ្រប់គ្រង)" : "Member (អ្នកប្រើប្រាស់)";
+    }
+    if (state.activeBroadcast) renderLiveProgress(state.activeBroadcast);
+    if (state.user) loadHistory().catch((err) => showToast(err.message, "error"));
+    applyTheme();
+  }
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = state.theme;
+    localStorage.setItem("tsb-theme", state.theme);
+    $("themeIcon").textContent = state.theme === "dark" ? "☀️" : "🌙";
+    $("themeLabel").textContent =
+      state.language === "en"
+        ? state.theme === "dark" ? "Light mode" : "Dark mode"
+        : state.theme === "dark" ? "របៀបភ្លឺ" : "របៀបងងឹត";
+  }
+
+  function decorateButtons(root = document) {
+    const buttons = [];
+    if (root.matches?.("button.btn")) buttons.push(root);
+    root.querySelectorAll?.("button.btn").forEach((button) => buttons.push(button));
+    buttons.forEach((button) => {
+      const label = button.textContent.trim();
+      if (/^(?:[\u{1F000}-\u{1FAFF}\u2600-\u27BF]|[✓✕↻+×])/u.test(label)) {
+        delete button.dataset.icon;
+        return;
+      }
+      if (button.dataset.icon) return;
+      button.dataset.icon = button.classList.contains("btn-danger")
+        ? "🗑"
+        : button.classList.contains("btn-primary")
+          ? "↗"
+          : "✦";
+    });
+  }
+
+  function setupAppearanceEvents() {
+    $("languageSelect").value = state.language;
+    $("languageSelect").addEventListener("change", applyLanguage);
+    $("themeToggle").addEventListener("click", () => {
+      state.theme = state.theme === "dark" ? "light" : "dark";
+      applyTheme();
+    });
+    applyTheme();
+    applyLanguage();
+    decorateButtons();
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        decorateButtons(mutation.target);
+        mutation.addedNodes.forEach((node) => {
+          if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE) {
+            localizeTree(node);
+            decorateButtons(node);
+          }
+        });
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
 
   function escapeHtml(val) {
     return String(val ?? "")
@@ -52,7 +354,7 @@
   function formatDate(iso) {
     if (!iso) return "";
     try {
-      return new Date(iso).toLocaleString();
+      return new Date(iso).toLocaleString(state.language === "en" ? "en-US" : "km-KH");
     } catch {
       return iso;
     }
@@ -97,7 +399,10 @@
 
     $("userAvatar").textContent = (user.display_name || user.username || "U")[0];
     $("sidebarUserName").textContent = user.display_name || user.username;
-    $("sidebarUserRole").textContent = user.role === "admin" ? "Admin (អ្នកគ្រប់គ្រង)" : "Member (អ្នកប្រើប្រាស់)";
+    $("sidebarUserRole").textContent =
+      state.language === "en"
+        ? user.role === "admin" ? "Administrator" : "Member"
+        : user.role === "admin" ? "Admin (អ្នកគ្រប់គ្រង)" : "Member (អ្នកប្រើប្រាស់)";
 
     $("myDisplayName").value = user.display_name || "";
     $("myTelegramId").value = user.telegram_user_id || "";
@@ -252,9 +557,11 @@
     });
     sel.value = currentVal;
 
-    $("delaySecondsInput").value = state.settings.default_delay_seconds || "1.5";
+    $("delaySecondsInput").value = state.settings.default_delay_seconds || "0.3";
+    $("concurrencySelect").value = state.settings.default_concurrency || "3";
     $("maxRetriesInput").value = state.settings.default_max_retries || "2";
-    $("settingDelay").value = state.settings.default_delay_seconds || "1.5";
+    $("settingDelay").value = state.settings.default_delay_seconds || "0.3";
+    $("settingConcurrency").value = state.settings.default_concurrency || "3";
     $("settingRetries").value = state.settings.default_max_retries || "2";
     $("settingSignature").value = state.settings.signature_text || "";
     $("settingAutoSig").checked = state.settings.auto_signature === "true";
@@ -280,7 +587,8 @@
   async function loadUsers() {
     const res = await api("/api/users");
     state.users = res.users || [];
-    $("usersCountBadge").textContent = `${state.users.length} Users`;
+    $("usersCountBadge").textContent =
+      state.language === "en" ? `${state.users.length} users` : `${state.users.length} នាក់`;
 
     // Populate history user filter
     const hf = $("historyUserFilter");
@@ -341,9 +649,9 @@
     const res = await api(`/api/broadcasts${qs}`);
     const stats = res.stats || {};
     $("topbarStats").innerHTML = `
-      <div class="stat-chip">👥 Users: <strong>${stats.active_users ?? 0}</strong></div>
-      <div class="stat-chip">📢 Targets: <strong>${stats.active_targets ?? 0}</strong></div>
-      <div class="stat-chip">✅ Sent: <strong>${stats.total_sent ?? 0}</strong></div>
+      <div class="stat-chip">👥 ${state.language === "en" ? "Users" : "អ្នកប្រើ"}: <strong>${stats.active_users ?? 0}</strong></div>
+      <div class="stat-chip">📢 ${state.language === "en" ? "Targets" : "គោលដៅ"}: <strong>${stats.active_targets ?? 0}</strong></div>
+      <div class="stat-chip">✅ ${state.language === "en" ? "Sent" : "បានផ្ញើ"}: <strong>${stats.total_sent ?? 0}</strong></div>
     `;
 
     const list = res.broadcasts || [];
@@ -355,6 +663,9 @@
 
     container.innerHTML = list
       .map((b) => {
+        const deliverySummary = state.language === "en"
+          ? `📊 ${b.sent_count}/${b.total_targets} sent (${b.failed_count} failed)`
+          : `📊 ${b.sent_count}/${b.total_targets} ជោគជ័យ (${b.failed_count} បរាជ័យ)`;
         const thumbs = (b.images || [])
           .map((img) => `<img src="/uploads/${encodeURIComponent(img)}" alt="uploaded" />`)
           .join("");
@@ -383,7 +694,7 @@
               <div class="muted small-text" style="margin-top:4px;">
                 👤 ផ្ញើដោយ៖ <strong>${escapeHtml(b.sender_name)}</strong> •
                 🤖 Bot: ${escapeHtml(b.bot_name)} •
-                📊 ${b.sent_count}/${b.total_targets} ជោគជ័យ (${b.failed_count} បរាជ័យ) •
+                ${deliverySummary} •
                 🕒 ${escapeHtml(formatDate(b.created_at))}
               </div>
             </div>
@@ -395,7 +706,7 @@
               }
               ${
                 b.failed_count > 0
-                  ? `<button class="btn btn-secondary btn-sm" onclick="window.__tsbRetryFailed(${b.id})">↻ ផ្ញើឡើងវិញ (Failed)</button>`
+                  ? `<button class="btn btn-secondary btn-sm" onclick="window.__tsbRetryFailed(${b.id})">${state.language === "en" ? "↻ Retry failed" : "↻ ផ្ញើឡើងវិញ (Failed)"}</button>`
                   : ""
               }
             </div>
@@ -438,6 +749,10 @@
     });
 
     $("smartSuggestBtn").addEventListener("click", async () => {
+      const suggestBtn = $("smartSuggestBtn");
+      const original = suggestBtn.innerHTML;
+      suggestBtn.disabled = true;
+      suggestBtn.innerHTML = '<span class="spinner" aria-hidden="true"></span> កំពុងបង្កើត';
       try {
         const res = await api("/api/smart/suggest", {
           method: "POST",
@@ -450,6 +765,9 @@
         showToast("Smart Bot បានបង្កើត Caption រួចរាល់!", "success");
       } catch (err) {
         showToast(err.message, "error");
+      } finally {
+        suggestBtn.disabled = false;
+        suggestBtn.innerHTML = original;
       }
     });
 
@@ -502,12 +820,16 @@
 
   function renderImagePreviews() {
     const grid = $("imagePreviewGrid");
+    state.previewUrls.forEach((url) => URL.revokeObjectURL(url));
+    state.previewUrls = [];
     grid.innerHTML = "";
     state.selectedFiles.forEach((file, idx) => {
       const wrap = document.createElement("div");
       wrap.className = "preview-item";
       const img = document.createElement("img");
-      img.src = URL.createObjectURL(file);
+      const previewUrl = URL.createObjectURL(file);
+      state.previewUrls.push(previewUrl);
+      img.src = previewUrl;
       const rm = document.createElement("button");
       rm.type = "button";
       rm.className = "preview-remove";
@@ -584,7 +906,10 @@
   }
 
   function updateSelectedCountBadge() {
-    $("selectedCountBadge").textContent = `${state.selectedTargetIds.size} បានជ្រើស`;
+    $("selectedCountBadge").textContent =
+      state.language === "en"
+        ? `${state.selectedTargetIds.size} selected`
+        : `${state.selectedTargetIds.size} បានជ្រើស`;
   }
 
   function renderBotSelector() {
@@ -602,6 +927,40 @@
     sel.value = prev;
   }
 
+  async function optimizeImageFile(file) {
+    if (!file || file.type === "image/gif" || file.size < 350 * 1024) {
+      return file;
+    }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 1600;
+      let { width, height } = bitmap;
+      if (width <= maxDim && height <= maxDim && file.size < 800 * 1024) {
+        bitmap.close();
+        return file;
+      }
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      bitmap.close();
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
+      if (!blob || blob.size >= file.size) {
+        return file;
+      }
+      const baseName = file.name.replace(/\.[^.]+$/, "");
+      return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+    } catch {
+      return file;
+    }
+  }
+
   async function submitBroadcast() {
     const targetIds = Array.from(state.selectedTargetIds);
     const caption = $("captionInput").value.trim();
@@ -614,33 +973,46 @@
       return;
     }
 
-    const fd = new FormData();
-    state.selectedFiles.forEach((file) => fd.append("images", file));
-    fd.append("target_ids", JSON.stringify(targetIds));
-    fd.append("caption", caption);
-    fd.append("button_text", $("buttonTextInput").value.trim());
-    fd.append("button_url", $("buttonUrlInput").value.trim());
-    fd.append("mode", $("broadcastModeSelect").value);
-    fd.append("bot_id", $("broadcastBotSelect").value);
-    fd.append("delay_seconds", $("delaySecondsInput").value);
-    fd.append("max_retries", $("maxRetriesInput").value);
-    const schedRaw = $("scheduleAtInput").value.trim();
-    let schedIso = "";
-    if (schedRaw) {
-      const parsedDate = new Date(schedRaw);
-      schedIso = Number.isNaN(parsedDate.getTime()) ? schedRaw : parsedDate.toISOString();
-    }
-    fd.append("scheduled_at", schedIso);
-
     const btn = $("sendBroadcastBtn");
+    const originalBtnHtml = btn.innerHTML;
     btn.disabled = true;
+    btn.innerHTML = '<span class="spinner" aria-hidden="true"></span> កំពុងរៀបចំ &amp; ផ្ញើ...';
+
     try {
+      const shouldOptimize = $("autoCompressImages")?.checked;
+      const filesToSend = shouldOptimize && state.selectedFiles.length
+        ? await Promise.all(state.selectedFiles.map(optimizeImageFile))
+        : state.selectedFiles;
+
+      const fd = new FormData();
+      filesToSend.forEach((file) => fd.append("images", file));
+      fd.append("target_ids", JSON.stringify(targetIds));
+      fd.append("caption", caption);
+      fd.append("button_text", $("buttonTextInput").value.trim());
+      fd.append("button_url", $("buttonUrlInput").value.trim());
+      fd.append("mode", $("broadcastModeSelect").value);
+      fd.append("bot_id", $("broadcastBotSelect").value);
+      fd.append("concurrency", $("concurrencySelect").value);
+      fd.append("delay_seconds", $("delaySecondsInput").value);
+      fd.append("max_retries", $("maxRetriesInput").value);
+      const schedRaw = $("scheduleAtInput").value.trim();
+      let schedIso = "";
+      if (schedRaw) {
+        const parsedDate = new Date(schedRaw);
+        schedIso = Number.isNaN(parsedDate.getTime()) ? schedRaw : parsedDate.toISOString();
+      }
+      fd.append("scheduled_at", schedIso);
+
       const res = await api("/api/broadcasts", { method: "POST", body: fd });
       const b = res.broadcast;
       showToast(
         b.status === "scheduled"
-          ? `Smart Bot បានកំណត់ម៉ោងផ្ញើ #${b.id} រួចរាល់!`
-          : `កំពុងផ្ញើរូបភាពទៅ ${b.total_targets} គោលដៅ!`,
+          ? state.language === "en"
+            ? `Broadcast #${b.id} scheduled successfully.`
+            : `Smart Bot បានកំណត់ម៉ោងផ្ញើ #${b.id} រួចរាល់!`
+          : state.language === "en"
+            ? `Broadcasting to ${b.total_targets} targets.`
+            : `កំពុងផ្ញើរូបភាពទៅ ${b.total_targets} គោលដៅ!`,
         "success"
       );
       state.selectedFiles = [];
@@ -652,6 +1024,7 @@
       showToast(err.message, "error");
     } finally {
       btn.disabled = false;
+      btn.innerHTML = originalBtnHtml;
     }
   }
 
@@ -677,10 +1050,11 @@
       } catch {
         stopPollTimer();
       }
-    }, 850);
+    }, 300);
   }
 
   function renderLiveProgress(b) {
+    state.activeBroadcast = b;
     $("liveProgressCard").classList.remove("hidden");
     const done = (b.sent_count || 0) + (b.failed_count || 0);
     const total = Math.max(1, b.total_targets || 1);
@@ -697,7 +1071,9 @@
         ? "badge-purple"
         : "badge-blue"
     }`;
-    badge.textContent = b.status;
+    badge.textContent = state.language === "en"
+      ? b.status
+      : translations.km.get(b.status) || b.status;
 
     const sendNowBtn = $("liveSendNowBtn");
     if (b.status === "scheduled") {
@@ -708,11 +1084,14 @@
       sendNowBtn.onclick = null;
     }
 
-    const schedNote =
-      b.status === "scheduled" && b.scheduled_at
-        ? ` • ⏰ កំណត់ម៉ោងផ្ញើ៖ ${formatDate(b.scheduled_at)} (ចុច "ផ្ញើឥឡូវនេះ" បើចង់ផ្ញើភ្លាម)`
-        : "";
-    $("liveProgressSummary").textContent = `Broadcast #${b.id} • ជោគជ័យ ${b.sent_count}/${b.total_targets} • បរាជ័យ ${b.failed_count} (${pct}%)${schedNote}`;
+    const schedNote = b.status === "scheduled" && b.scheduled_at
+      ? state.language === "en"
+        ? ` • ⏰ Scheduled: ${formatDate(b.scheduled_at)}`
+        : ` • ⏰ កំណត់ម៉ោងផ្ញើ៖ ${formatDate(b.scheduled_at)}`
+      : "";
+    $("liveProgressSummary").textContent = state.language === "en"
+      ? `Broadcast #${b.id} • Sent ${b.sent_count}/${b.total_targets} • Failed ${b.failed_count} (${pct}%)${schedNote}`
+      : `Broadcast #${b.id} • ជោគជ័យ ${b.sent_count}/${b.total_targets} • បរាជ័យ ${b.failed_count} (${pct}%)${schedNote}`;
     $("liveItemsList").innerHTML = (b.items || [])
       .map(
         (it) => `
@@ -827,6 +1206,7 @@
         await api("/api/smart/settings", {
           method: "PUT",
           body: JSON.stringify({
+            default_concurrency: $("settingConcurrency").value,
             default_delay_seconds: $("settingDelay").value,
             default_max_retries: $("settingRetries").value,
             signature_text: $("settingSignature").value,
@@ -1045,6 +1425,7 @@
 
   // Boot
   setupAuthEvents();
+  setupAppearanceEvents();
   setupNavigation();
   setupComposer();
   setupTargetsEvents();

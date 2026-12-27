@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import mimetypes
 import os
@@ -27,12 +28,15 @@ from app.auth import (
 )
 from app.db import (
     BASE_DIR,
+    IS_VERCEL,
     UPLOAD_DIR,
+    DEMO_TARGET_CHAT_IDS,
     add_smart_log,
     get_conn,
     get_settings_dict,
     init_db,
     serialize_broadcast,
+    serialize_broadcasts_batch,
 )
 from app.smart_bot import SMART_TEMPLATES, engine, generate_smart_suggestion
 from app.telegram_api import TelegramAPIError, get_chat, get_me
@@ -42,6 +46,29 @@ MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 HOST = os.environ.get("TSB_HOST", "127.0.0.1")
 PORT = int(os.environ.get("TSB_PORT", "8080"))
+
+
+def validate_live_targets(bot_token: str, targets: list[Any]) -> Optional[str]:
+    """Ensure every selected live chat can be resolved by the selected bot."""
+    for target in targets:
+        name = str(target["name"])
+        chat_id = str(target["chat_id"])
+        if chat_id in DEMO_TARGET_CHAT_IDS:
+            return (
+                f'"{name}" is a sample/demo destination and cannot be used in Live Mode. '
+                "Replace it with a real Telegram chat ID or choose Demo Mode."
+            )
+
+        try:
+            get_chat(bot_token, chat_id)
+        except TelegramAPIError as exc:
+            guidance = (
+                "Check the chat ID and make sure this bot has access: add it to the group, "
+                "or make it a channel administrator with posting permission."
+            )
+            return f'Cannot reach "{name}" ({chat_id}): {exc.description}. {guidance}'
+
+    return None
 
 
 def parse_multipart(content_type: str, body: bytes) -> tuple[dict[str, str], list[dict[str, Any]]]:
@@ -126,6 +153,11 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
         """Keep console output concise."""
         sys.stdout.write(f"[HTTP] {self.address_string()} - {fmt % args}\n")
 
+    def _accepts_gzip(self) -> bool:
+        if IS_VERCEL:
+            return False
+        return "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
+
     def _send_json(
         self,
         data: Any,
@@ -133,8 +165,14 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
         headers: Optional[dict[str, str]] = None,
     ) -> None:
         payload = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        use_gzip = len(payload) > 512 and self._accepts_gzip()
+        if use_gzip:
+            payload = gzip.compress(payload, compresslevel=5)
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
         if headers:
@@ -152,12 +190,19 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
             return
         mime, _ = mimetypes.guess_type(filepath)
         mime = mime or "application/octet-stream"
-        if mime.startswith("text/") or mime in ("application/javascript", "application/json"):
+        is_text = mime.startswith("text/") or mime in ("application/javascript", "application/json")
+        if is_text:
             mime = f"{mime}; charset=utf-8"
         with open(filepath, "rb") as fh:
             data = fh.read()
+        use_gzip = is_text and len(data) > 512 and self._accepts_gzip()
+        if use_gzip:
+            data = gzip.compress(data, compresslevel=5)
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mime)
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(data)))
         if cache_seconds > 0:
             self.send_header("Cache-Control", f"public, max-age={cache_seconds}")
@@ -369,7 +414,7 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
                     """,
                     params,
                 ).fetchall()
-                broadcasts = [serialize_broadcast(conn, r, include_items=True) for r in rows]
+                broadcasts = serialize_broadcasts_batch(conn, rows)
 
                 stats_row = conn.execute(
                     """
@@ -986,6 +1031,7 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
         body = self._read_json_body()
         allowed_keys = {
             "default_delay_seconds",
+            "default_concurrency",
             "default_max_retries",
             "auto_signature",
             "signature_text",
@@ -1064,10 +1110,16 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
 
         settings = get_settings_dict()
         try:
-            delay_seconds = float(fields.get("delay_seconds", settings.get("default_delay_seconds", "1.5")))
+            delay_seconds = float(fields.get("delay_seconds", settings.get("default_delay_seconds", "0.3")))
         except ValueError:
-            delay_seconds = 1.5
-        delay_seconds = max(0.2, min(30.0, delay_seconds))
+            delay_seconds = 0.3
+        delay_seconds = max(0.05, min(30.0, delay_seconds))
+
+        try:
+            concurrency = int(fields.get("concurrency", settings.get("default_concurrency", "3")))
+        except ValueError:
+            concurrency = 3
+        concurrency = max(1, min(5, concurrency))
 
         try:
             max_retries = int(fields.get("max_retries", settings.get("default_max_retries", "2")))
@@ -1079,18 +1131,25 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
         bot_id_raw = fields.get("bot_id", "").strip()
         bot_id = int(bot_id_raw) if bot_id_raw.isdigit() else None
 
+        bot_token = ""
         with get_conn() as conn:
             if mode == "live":
                 if bot_id:
-                    bot_row = conn.execute("SELECT id FROM bots WHERE id = ? AND is_active = 1", (bot_id,)).fetchone()
+                    bot_row = conn.execute(
+                        "SELECT id, token FROM bots WHERE id = ? AND is_active = 1",
+                        (bot_id,),
+                    ).fetchone()
                 else:
-                    bot_row = conn.execute("SELECT id FROM bots WHERE is_active = 1 ORDER BY id ASC LIMIT 1").fetchone()
+                    bot_row = conn.execute(
+                        "SELECT id, token FROM bots WHERE is_active = 1 ORDER BY id ASC LIMIT 1"
+                    ).fetchone()
                 if not bot_row:
                     self._send_error_json(
                         "No active Telegram Bot Token configured. Add a Bot in the 'Smart Bot' tab or use Demo Mode."
                     )
                     return
                 bot_id = bot_row["id"]
+                bot_token = bot_row["token"]
 
             placeholders = ",".join("?" for _ in target_ids)
             targets = conn.execute(
@@ -1101,15 +1160,22 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
                 self._send_error_json("Selected targets were not found.")
                 return
 
+        if mode == "live":
+            validation_error = validate_live_targets(bot_token, targets)
+            if validation_error:
+                self._send_error_json(validation_error)
+                return
+
+        with get_conn() as conn:
             status = "scheduled" if scheduled_at else "queued"
             now = utc_now_iso()
             cur = conn.execute(
                 """
                 INSERT INTO broadcasts (
                     user_id, bot_id, caption, button_text, button_url,
-                    image_paths_json, status, mode, delay_seconds, max_retries,
+                    image_paths_json, status, mode, delay_seconds, concurrency, max_retries,
                     scheduled_at, total_targets, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user["id"],
@@ -1121,6 +1187,7 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
                     status,
                     mode,
                     delay_seconds,
+                    concurrency,
                     max_retries,
                     scheduled_at,
                     len(targets),
@@ -1151,7 +1218,24 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
             ).fetchone()
             payload = serialize_broadcast(conn, created_row, include_items=True)
 
-        engine.wake()
+        if IS_VERCEL and status == "queued":
+            engine.process_broadcast_now(broadcast_id)
+            with get_conn() as conn:
+                updated_row = conn.execute(
+                    """
+                    SELECT b.*, u.display_name AS sender_display_name, u.username AS sender_username,
+                           bot.name AS bot_name
+                    FROM broadcasts b
+                    JOIN users u ON u.id = b.user_id
+                    LEFT JOIN bots bot ON bot.id = b.bot_id
+                    WHERE b.id = ?
+                    """,
+                    (broadcast_id,),
+                ).fetchone()
+                if updated_row:
+                    payload = serialize_broadcast(conn, updated_row, include_items=True)
+        else:
+            engine.wake()
         self._send_json({"ok": True, "broadcast": payload}, status=HTTPStatus.CREATED)
 
     def _handle_retry_failed(self, broadcast_id: int) -> None:
@@ -1164,22 +1248,52 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
                 self._send_error_json("Broadcast not found.", HTTPStatus.NOT_FOUND)
                 return
             failed_items = conn.execute(
-                "SELECT id FROM broadcast_items WHERE broadcast_id = ? AND status = 'failed'",
+                """
+                SELECT bi.id, bi.target_name, bi.target_id,
+                       COALESCE(t.chat_id, bi.chat_id) AS chat_id
+                FROM broadcast_items bi
+                LEFT JOIN targets t ON t.id = bi.target_id
+                WHERE bi.broadcast_id = ? AND bi.status = 'failed'
+                """,
                 (broadcast_id,),
             ).fetchall()
             if not failed_items:
                 self._send_error_json("No failed items to retry.")
                 return
-            conn.execute(
-                "UPDATE broadcast_items SET status = 'pending', error_message = '', updated_at = ? WHERE broadcast_id = ? AND status = 'failed'",
-                (utc_now_iso(), broadcast_id),
-            )
+            bot_token = ""
+            if row["mode"] == "live":
+                bot = conn.execute("SELECT token FROM bots WHERE id = ?", (row["bot_id"],)).fetchone()
+                if not bot:
+                    self._send_error_json("The Telegram bot for this broadcast no longer exists.")
+                    return
+                bot_token = bot["token"]
+
+        if row["mode"] == "live":
+            validation_error = validate_live_targets(bot_token, failed_items)
+            if validation_error:
+                self._send_error_json(validation_error)
+                return
+
+        now = utc_now_iso()
+        with get_conn() as conn:
+            for item in failed_items:
+                conn.execute(
+                    """
+                    UPDATE broadcast_items
+                    SET chat_id = ?, status = 'pending', error_message = '', updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (item["chat_id"], now, item["id"]),
+                )
             conn.execute(
                 "UPDATE broadcasts SET status = 'queued', failed_count = 0, completed_at = '' WHERE id = ?",
                 (broadcast_id,),
             )
         add_smart_log("info", "queue", f"Broadcast #{broadcast_id} failed items queued for retry by {user['username']}.")
-        engine.wake()
+        if IS_VERCEL:
+            engine.process_broadcast_now(broadcast_id)
+        else:
+            engine.wake()
         self._send_json({"ok": True})
 
     def _handle_send_now(self, broadcast_id: int) -> None:
@@ -1199,7 +1313,10 @@ class BroadcasterHandler(BaseHTTPRequestHandler):
                 (broadcast_id,),
             )
         add_smart_log("info", "scheduler", f"Scheduled Broadcast #{broadcast_id} triggered immediately by {user['username']}.")
-        engine.wake()
+        if IS_VERCEL:
+            engine.process_broadcast_now(broadcast_id)
+        else:
+            engine.wake()
         self._send_json({"ok": True})
 
 

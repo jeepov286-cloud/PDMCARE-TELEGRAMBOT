@@ -11,10 +11,22 @@ from typing import Any, Iterator
 
 from app.auth import hash_password, utc_now_iso
 
+IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+DATA_DIR = (
+    os.environ.get("TSB_DATA_DIR", "/tmp/tsb_data")
+    if IS_VERCEL
+    else os.path.join(BASE_DIR, "data")
+)
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 DB_PATH = os.path.join(DATA_DIR, "broadcaster.db")
+
+DEMO_TARGETS = (
+    ("VIP Customers Group (Demo)", "-1001000000001", "group", "VIP"),
+    ("Main Sales Channel (Demo)", "@demo_sales_channel", "channel", "Sales"),
+    ("Resellers Network Group (Demo)", "-1001000000002", "group", "Resellers"),
+)
+DEMO_TARGET_CHAT_IDS = frozenset(target[1] for target in DEMO_TARGETS)
 
 _DB_LOCK = threading.RLock()
 
@@ -27,6 +39,9 @@ def get_conn() -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(DB_PATH, timeout=20.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA temp_store = MEMORY;")
+        conn.execute("PRAGMA cache_size = -8000;")
         try:
             yield conn
             conn.commit()
@@ -142,8 +157,18 @@ def init_db() -> None:
                 message TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+
+            CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+            CREATE INDEX IF NOT EXISTS idx_targets_active ON targets(is_active);
+            CREATE INDEX IF NOT EXISTS idx_broadcasts_status_id ON broadcasts(status, id);
+            CREATE INDEX IF NOT EXISTS idx_broadcast_items_bid ON broadcast_items(broadcast_id, id);
             """
         )
+
+        # Safe schema migration for concurrency column on existing databases
+        b_cols = {row["name"] for row in conn.execute("PRAGMA table_info(broadcasts)").fetchall()}
+        if "concurrency" not in b_cols:
+            conn.execute("ALTER TABLE broadcasts ADD COLUMN concurrency INTEGER NOT NULL DEFAULT 3;")
 
         now = utc_now_iso()
         user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
@@ -167,12 +192,7 @@ def init_db() -> None:
         if target_count == 0:
             admin_row = conn.execute("SELECT id FROM users ORDER BY id ASC LIMIT 1").fetchone()
             admin_id = admin_row["id"] if admin_row else None
-            demo_targets = [
-                ("VIP Customers Group (Demo)", "-1001000000001", "group", "VIP"),
-                ("Main Sales Channel (Demo)", "@demo_sales_channel", "channel", "Sales"),
-                ("Resellers Network Group (Demo)", "-1001000000002", "group", "Resellers"),
-            ]
-            for name, chat_id, ttype, cat in demo_targets:
+            for name, chat_id, ttype, cat in DEMO_TARGETS:
                 conn.execute(
                     """
                     INSERT INTO targets (name, chat_id, target_type, category, is_active, created_by, created_at)
@@ -182,7 +202,8 @@ def init_db() -> None:
                 )
 
         default_settings = {
-            "default_delay_seconds": "1.5",
+            "default_delay_seconds": "0.3",
+            "default_concurrency": "3",
             "default_max_retries": "2",
             "auto_signature": "false",
             "signature_text": "🤖 ផ្ញើដោយ Smart Broadcaster",
@@ -229,6 +250,9 @@ def serialize_broadcast(conn: sqlite3.Connection, row: sqlite3.Row, include_item
     sender_username = row["sender_username"] if "sender_username" in row.keys() else ""
     bot_name = row["bot_name"] if "bot_name" in row.keys() else ""
 
+    delay_val = row["delay_seconds"]
+    concurrency_val = row["concurrency"] if "concurrency" in row.keys() else 3
+
     data: dict[str, Any] = {
         "id": row["id"],
         "user_id": row["user_id"],
@@ -242,7 +266,8 @@ def serialize_broadcast(conn: sqlite3.Connection, row: sqlite3.Row, include_item
         "images": images,
         "status": row["status"],
         "mode": row["mode"],
-        "delay_seconds": row["delay_seconds"],
+        "delay_seconds": delay_val,
+        "concurrency": concurrency_val,
         "max_retries": row["max_retries"],
         "scheduled_at": row["scheduled_at"],
         "total_targets": row["total_targets"],
@@ -264,3 +289,31 @@ def serialize_broadcast(conn: sqlite3.Connection, row: sqlite3.Row, include_item
         ).fetchall()
         data["items"] = [dict(item) for item in items]
     return data
+
+
+def serialize_broadcasts_batch(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> list[dict[str, Any]]:
+    """Serialize many broadcasts with a single batched query for broadcast_items."""
+    if not rows:
+        return []
+    result = [serialize_broadcast(conn, r, include_items=False) for r in rows]
+    by_id = {b["id"]: b for b in result}
+    for b in result:
+        b["items"] = []
+
+    placeholders = ",".join("?" for _ in by_id)
+    item_rows = conn.execute(
+        f"""
+        SELECT broadcast_id, id, target_id, target_name, chat_id, status, attempts,
+               error_message, telegram_message_id, updated_at
+        FROM broadcast_items
+        WHERE broadcast_id IN ({placeholders})
+        ORDER BY id ASC
+        """,
+        list(by_id.keys()),
+    ).fetchall()
+    for it in item_rows:
+        item_dict = dict(it)
+        bid = item_dict.pop("broadcast_id")
+        if bid in by_id:
+            by_id[bid]["items"].append(item_dict)
+    return result
